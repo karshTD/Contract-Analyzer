@@ -333,7 +333,7 @@ Return ONLY this JSON structure. Reference the borrower's ACTUAL numbers (income
 }}"""
 
     response = client.chat.completions.create(
-        model="llama-3.3-70b-versatile",
+        model=os.environ.get("GROQ_MODEL", "llama-3.1-8b-instant"),
         messages=[
             {"role": "system", "content": system_prompt},
             {"role": "user",   "content": user_prompt},
@@ -580,11 +580,24 @@ def process_document(self, filepath: str, financial_profile: dict = None) -> dic
     multi_rag_stress = {"combined_stress_level": "UNKNOWN"}
     redressal_brief = {"negotiation_points": []}
     try:
-        from tasks_multirag import (  # local import: never fail worker startup
-            audit_via_mcp,
-            stress_via_mcp,
-            brief_via_mcp,
-        )
+        try:
+            from tasks_multirag import (  # local import: never fail worker startup
+                audit_via_mcp,
+                stress_via_mcp,
+                brief_via_mcp,
+            )
+        except ModuleNotFoundError:
+            # Forked worker sometimes lacks /app on sys.path even though
+            # tasks.py itself loaded from there — add it and retry once.
+            import sys as _sys
+            for _p in ("/app", os.path.dirname(os.path.abspath(__file__)), os.getcwd()):
+                if _p and _p not in _sys.path:
+                    _sys.path.insert(0, _p)
+            from tasks_multirag import (
+                audit_via_mcp,
+                stress_via_mcp,
+                brief_via_mcp,
+            )
         contract_text = (raw_text or "")[:12000]  # bound MCP payload size
         if contract_text.strip():
             try:
@@ -674,9 +687,22 @@ def process_document(self, filepath: str, financial_profile: dict = None) -> dic
     except Exception as e:
         print(f"[Worker] Risk report generation failed: {e}")
         risk_report = "Risk report generation failed. Please try again."
+        try:
+            _nb = redressal_brief.get("negotiation_points", []) if isinstance(redressal_brief, dict) else []
+        except Exception:
+            _nb = []
         risk_report_structured = {
             "overall_risk_level": "UNKNOWN",
             "summary": risk_report,
+            "multi_rag_insights": {
+                "audited_clauses": len(multi_rag_audit.get("clauses", [])) if isinstance(multi_rag_audit, dict) else 0,
+                "predatory_market_matches": (multi_rag_audit.get("contract_risk_features", {}) or {}).get("predatory_clause_count", 0) if isinstance(multi_rag_audit, dict) else 0,
+                "combined_stress_level": multi_rag_stress.get("combined_stress_level", "UNKNOWN") if isinstance(multi_rag_stress, dict) else "UNKNOWN",
+            },
+            "negotiation_brief": [
+                f"{p.get('point', '')}: {p.get('action', '')}" if isinstance(p, dict) else str(p)
+                for p in (_nb[:5] if isinstance(_nb, list) else [])
+            ] if isinstance(_nb, list) and _nb else [],
         }
 
     # ── Return final result ────────────────────────────────────
