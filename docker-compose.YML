@@ -42,6 +42,7 @@ services:
     volumes:
       - ./uploads:/uploads
       - ./faiss_data:/app/faiss_data
+      - ./data:/data:ro
 
   mcp_server:
     build: ./mcp_server
@@ -49,3 +50,5 @@ services:
       - "6000:6000"
     volumes:
       - ./mcp_server:/app
+      - ./rag_engine:/app/rag_engine
+      - ./data/multi_rag:/app/data/multi_rag

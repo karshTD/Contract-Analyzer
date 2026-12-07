@@ -1,6 +1,8 @@
 flask==3.0.3       # The web framework — handles HTTP routes (/upload, /status)
 celery==5.4.0      # Lets Flask send tasks to the queue
-redis==5.0.7       # Python client to talk to the Redis server
+redis==6.4.0       # Python client to talk to the Redis server (kombu needs >=6.1)
 flask-cors
 flask-jwt-extended # JWT token creation and validation
 werkzeug           # Password hashing utilities
+requests==2.31.0   # MCP proxy calls (/loan_stats) + multi-RAG passthrough
+packaging          # kombu/celery runtime import (not auto-installed)

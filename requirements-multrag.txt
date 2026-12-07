@@ -1,0 +1,10 @@
+flask==3.0.3
+faiss-cpu==1.8.0
+numpy==1.26.4
+pydantic==2.10.0
+scikit-learn==1.4.2
+pandas==2.2.2
+joblib==1.4.2
+sentence-transformers==2.7.0
+requests==2.32.0
+# torch CPU is pulled in by sentence-transformers when needed
