@@ -53,10 +53,17 @@ function riskColors(level: RiskLevel) {
   }
 }
 
-function formatINR(value: number): string {
-  return `₹${value.toLocaleString("en-IN", {
+function formatINR(value: unknown): string {
+  const n = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(n)) return "₹—";
+  return `₹${n.toLocaleString("en-IN", {
     maximumFractionDigits: 0,
   })}`;
+}
+
+function safeNum(value: unknown, fallback = 0): number {
+  const n = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(n) ? n : fallback;
 }
 
 // ── Section wrapper ───────────────────────────────────────────────────────────
@@ -299,6 +306,43 @@ export function RiskReport({ data, fallbackText, riskLevel }: RiskReportProps) {
             <SectionTitle icon={<TrendingUp className="h-4 w-4" />}>
               📊 Financial Stress Assessment
             </SectionTitle>
+            {/* Personal prediction for THIS borrower (from /status stress_analysis) */}
+            {(data.financial_stress_assessment.personal_stress_level ||
+              data.financial_stress_assessment.emi_to_income_ratio !== undefined) && (
+              <div className="mb-4 rounded-xl border border-cyan-500/20 bg-cyan-500/5 px-4 py-3">
+                <p className="text-sm leading-relaxed text-slate-300">
+                  <span className="font-semibold text-white">Your profile: </span>
+                  {data.financial_stress_assessment.personal_stress_level && (
+                    <>
+                      <span
+                        className={cn(
+                          "font-semibold",
+                          String(data.financial_stress_assessment.personal_stress_level).toLowerCase() ===
+                            "high"
+                            ? "text-red-400"
+                            : "text-green-400"
+                        )}
+                      >
+                        {data.financial_stress_assessment.personal_stress_level} stress
+                      </span>
+                      {data.financial_stress_assessment.personal_stress_probability !==
+                        undefined &&
+                        ` (${Math.round(
+                          safeNum(data.financial_stress_assessment.personal_stress_probability) * (safeNum(data.financial_stress_assessment.personal_stress_probability) <= 1 ? 100 : 1)
+                        )}% probability)`}
+                    </>
+                  )}
+                  {data.financial_stress_assessment.emi_to_income_ratio !== undefined && (
+                    <>
+                      {" · EMI-to-income ratio "}
+                      <span className="font-semibold text-white">
+                        {safeNum(data.financial_stress_assessment.emi_to_income_ratio)}%
+                      </span>
+                    </>
+                  )}
+                </p>
+              </div>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-5">
               {/* High stress stat */}
               <div
@@ -311,7 +355,7 @@ export function RiskReport({ data, fallbackText, riskLevel }: RiskReportProps) {
                   High-Stress Borrowers
                 </p>
                 <p className="text-3xl font-extrabold text-white">
-                  {data.financial_stress_assessment.high_stress_percentage.toFixed(
+                  {safeNum(data.financial_stress_assessment.high_stress_percentage).toFixed(
                     1
                   )}
                   <span className="text-lg font-semibold text-slate-400">
@@ -340,7 +384,7 @@ export function RiskReport({ data, fallbackText, riskLevel }: RiskReportProps) {
                 <p className="text-3xl font-extrabold text-white">
                   {(
                     100 -
-                    data.financial_stress_assessment.high_stress_percentage
+                    safeNum(data.financial_stress_assessment.high_stress_percentage)
                   ).toFixed(1)}
                   <span className="text-lg font-semibold text-slate-400">
                     %
@@ -363,9 +407,68 @@ export function RiskReport({ data, fallbackText, riskLevel }: RiskReportProps) {
         </Section>
       )}
 
+      {/* ── Multi-RAG Insights (deterministic 4-domain evidence) ── */}
+      {data.multi_rag_insights && (
+        <Section index={4}>
+          <div className="rounded-2xl border border-cyan-500/20 bg-cyan-500/5 p-6 backdrop-blur-sm">
+            <SectionTitle icon={<TrendingUp className="h-4 w-4" />}>
+              🧠 Multi-RAG Evidence (audit + stress + brief)
+            </SectionTitle>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
+              <div className="rounded-xl bg-slate-900/50 p-3 text-center">
+                <p className="text-xs text-slate-400 mb-1">Audited clauses</p>
+                <p className="text-xl font-bold text-white">{safeNum(data.multi_rag_insights.audited_clauses)}</p>
+              </div>
+              <div className="rounded-xl bg-red-500/10 border border-red-500/20 p-3 text-center">
+                <p className="text-xs text-red-400 mb-1">Predatory matches</p>
+                <p className="text-xl font-bold text-red-400">{safeNum(data.multi_rag_insights.predatory_market_matches)}</p>
+              </div>
+              <div className="rounded-xl bg-slate-900/50 p-3 text-center">
+                <p className="text-xs text-slate-400 mb-1">Combined stress</p>
+                <p className="text-sm font-bold text-white">{data.multi_rag_insights.combined_stress_level ?? "UNKNOWN"} · {Math.round(safeNum(data.multi_rag_insights.combined_stress_probability) * 100)}%</p>
+              </div>
+              <div className="rounded-xl bg-slate-900/50 p-3 text-center">
+                <p className="text-xs text-slate-400 mb-1">DTI ratio</p>
+                <p className="text-xl font-bold text-white">{safeNum(data.multi_rag_insights.dti_ratio).toFixed(2)}</p>
+              </div>
+            </div>
+            {(data.multi_rag_insights.market_note || data.multi_rag_insights.borrower_note) && (
+              <div className="space-y-2 mb-3">
+                {data.multi_rag_insights.market_note && (
+                  <p className="text-sm text-slate-300 leading-7 bg-white/5 rounded-xl px-4 py-3 border border-white/10">{data.multi_rag_insights.market_note}</p>
+                )}
+                {data.multi_rag_insights.borrower_note && (
+                  <p className="text-sm text-cyan-200/90 leading-7 bg-cyan-500/5 rounded-xl px-4 py-3 border border-cyan-500/20">{data.multi_rag_insights.borrower_note}</p>
+                )}
+              </div>
+            )}
+            {data.legal_grounds && data.legal_grounds.length > 0 && (
+              <div className="mb-3">
+                <p className="text-xs font-semibold uppercase tracking-widest text-slate-500 mb-2">Legal grounds (Multi-RAG)</p>
+                <ul className="space-y-2">
+                  {data.legal_grounds.map((g, i) => (
+                    <li key={i} className="text-sm text-slate-300 leading-relaxed">• {g}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {data.negotiation_brief && data.negotiation_brief.length > 0 && (
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-widest text-slate-500 mb-2">Negotiation brief (Multi-RAG)</p>
+                <ul className="space-y-2">
+                  {data.negotiation_brief.map((n, i) => (
+                    <li key={i} className="text-sm text-slate-300 leading-relaxed">• {n}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        </Section>
+      )}
+
       {/* ── Recommendations ─────────────────────────────────────── */}
       {data.recommendations && data.recommendations.length > 0 && (
-        <Section index={4}>
+        <Section index={5}>
           <div className="rounded-2xl border border-white/10 bg-white/5 p-6 backdrop-blur-sm">
             <SectionTitle icon={<CheckCircle2 className="h-4 w-4" />}>
               ✅ What You Should Do
@@ -386,7 +489,7 @@ export function RiskReport({ data, fallbackText, riskLevel }: RiskReportProps) {
 
       {/* ── Sections to Negotiate ───────────────────────────────── */}
       {data.sections_to_negotiate && data.sections_to_negotiate.length > 0 && (
-        <Section index={5}>
+        <Section index={6}>
           <div className="rounded-2xl border border-white/10 bg-white/5 p-6 backdrop-blur-sm">
             <SectionTitle icon={<Handshake className="h-4 w-4" />}>
               🤝 Negotiate These Clauses
@@ -412,7 +515,7 @@ export function RiskReport({ data, fallbackText, riskLevel }: RiskReportProps) {
 
       {/* ── Borrower Rights ─────────────────────────────────────── */}
       {data.borrower_rights && data.borrower_rights.length > 0 && (
-        <Section index={6}>
+        <Section index={7}>
           <div className="rounded-2xl border border-white/10 bg-white/5 p-6 backdrop-blur-sm">
             <SectionTitle icon={<Shield className="h-4 w-4" />}>
               ⚖ Your Legal Rights

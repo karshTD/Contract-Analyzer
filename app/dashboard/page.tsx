@@ -10,9 +10,14 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Navbar } from "@/components/navbar";
-import { getLoanStats, type LoanStats, ApiError, getAuthToken } from "@/lib/api";
-
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+import {
+  getLoanStats,
+  uploadContract,
+  type LoanStats,
+  ApiError,
+  getAuthToken,
+  clearAuthToken,
+} from "@/lib/api";
 
 interface FinancialProfile {
   age: string; income: string; loan_amount: string; emi_amount: string;
@@ -68,6 +73,16 @@ export default function DashboardPage() {
   const [profileExpanded, setProfileExpanded] = useState(true);
   const [profileErrors, setProfileErrors] = useState<Partial<FinancialProfile>>({});
 
+  // Client-side session guard. Middleware gates on the `auth_token` cookie,
+  // but the upload needs the same token in localStorage for the
+  // Authorization header — if it went missing (e.g. cleared site data),
+  // send the user back to login instead of failing the upload with a 401.
+  useEffect(() => {
+    if (!getAuthToken()) {
+      router.replace("/login");
+    }
+  }, [router]);
+
   useEffect(() => {
     getLoanStats().then(setLoanStats).catch((err) => {
       setStatsError(err instanceof ApiError ? err.message : "Failed to load statistics");
@@ -95,15 +110,22 @@ export default function DashboardPage() {
 
   const handleDragOver = useCallback((e: React.DragEvent) => { e.preventDefault(); setIsDragging(true); }, []);
   const handleDragLeave = useCallback((e: React.DragEvent) => { e.preventDefault(); setIsDragging(false); }, []);
+  // Accept by MIME type, falling back to the .pdf extension — some
+  // browsers/OSes report an empty MIME type for valid PDFs, and the
+  // backend itself validates by extension.
+  const isPdf = (f: File) =>
+    f?.type === "application/pdf" || f?.name.toLowerCase().endsWith(".pdf");
+
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault(); setIsDragging(false); setUploadError(null);
     const f = e.dataTransfer.files[0];
-    if (f?.type === "application/pdf") setFile(f); else setUploadError("Please upload a PDF file");
+    if (isPdf(f)) setFile(f); else setUploadError("Please upload a PDF file");
   }, []);
   const handleFileSelect = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     setUploadError(null);
     const f = e.target.files?.[0];
-    if (f?.type === "application/pdf") setFile(f); else if (f) setUploadError("Please upload a PDF file");
+    if (!f) return;
+    if (isPdf(f)) setFile(f); else setUploadError("Please upload a PDF file");
   }, []);
   const handleRemoveFile = useCallback(() => { setFile(null); setUploadError(null); }, []);
 
@@ -118,15 +140,25 @@ export default function DashboardPage() {
     try {
       const formData = new FormData();
       formData.append("file", file);
-      Object.entries(profile).forEach(([k, v]) => formData.append(k, v));
-      const headers: HeadersInit = {};
-      const token = getAuthToken();
-      if (token) headers["Authorization"] = `Bearer ${token}`;
-      const res = await fetch(`${API_BASE_URL}/upload`, { method: "POST", headers, body: formData });
-      if (!res.ok) { const b = await res.json().catch(() => ({})); throw new ApiError(b.error || "Upload failed", res.status); }
-      const { task_id } = await res.json();
+      // Exact field names Flask's /upload reads from request.form.
+      formData.append("age", profile.age);
+      formData.append("income", profile.income);
+      formData.append("loan_amount", profile.loan_amount);
+      formData.append("emi_amount", profile.emi_amount);
+      formData.append("tenure_months", profile.tenure_months);
+      formData.append("credit_score", profile.credit_score);
+      formData.append("employment_type", profile.employment_type);
+      formData.append("loan_type", profile.loan_type);
+      const { task_id } = await uploadContract(formData);
       router.push(`/analysis/${task_id}`);
     } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        // Token missing/invalid — session is dead, start over at login.
+        clearAuthToken();
+        router.push("/login");
+        router.refresh();
+        return;
+      }
       setUploadError(err instanceof ApiError ? err.message : "Failed to upload contract. Please try again.");
       setIsUploading(false);
     }
@@ -319,11 +351,18 @@ export default function DashboardPage() {
                   : loanStats ? (
                     <div className="space-y-3">
                       {loanStats.total_loans !== undefined && <div className="rounded-xl bg-slate-900/50 p-4"><p className="text-xs text-slate-400 mb-1">Total Loans Analyzed</p><p className="text-2xl font-bold text-white">{loanStats.total_loans.toLocaleString()}</p></div>}
+                      {loanStats.high_stress_rate !== undefined && <div className="rounded-xl bg-slate-900/50 p-4"><p className="text-xs text-slate-400 mb-1">High-Stress Rate</p><p className="text-2xl font-bold text-white">{loanStats.high_stress_rate}%</p></div>}
                       {loanStats.average_amount !== undefined && <div className="rounded-xl bg-slate-900/50 p-4"><p className="text-xs text-slate-400 mb-1">Average Loan Amount</p><p className="text-xl font-bold text-white">₹{loanStats.average_amount.toLocaleString()}</p></div>}
+                      {(loanStats.avg_emi_high_stress !== undefined || loanStats.avg_emi_low_stress !== undefined) && (
+                        <div className="grid grid-cols-2 gap-2">
+                          {loanStats.avg_emi_high_stress !== undefined && <div className="rounded-xl bg-red-500/10 border border-red-500/10 p-3 text-center"><p className="text-xs text-red-400 mb-1">Avg EMI · stressed</p><p className="text-sm font-bold text-red-400">₹{Math.round(loanStats.avg_emi_high_stress).toLocaleString("en-IN")}</p></div>}
+                          {loanStats.avg_emi_low_stress !== undefined && <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/10 p-3 text-center"><p className="text-xs text-emerald-400 mb-1">Avg EMI · stable</p><p className="text-sm font-bold text-emerald-400">₹{Math.round(loanStats.avg_emi_low_stress).toLocaleString("en-IN")}</p></div>}
+                        </div>
+                      )}
                       <div className="grid grid-cols-3 gap-2">
-                        {loanStats.high_risk_count !== undefined && <div className="rounded-xl bg-red-500/10 border border-red-500/10 p-3 text-center"><p className="text-xs text-red-400 mb-1">High</p><p className="text-lg font-bold text-red-400">{loanStats.high_risk_count}</p></div>}
+                        {(loanStats.high_stress_count ?? loanStats.high_risk_count) !== undefined && <div className="rounded-xl bg-red-500/10 border border-red-500/10 p-3 text-center"><p className="text-xs text-red-400 mb-1">High</p><p className="text-lg font-bold text-red-400">{loanStats.high_stress_count ?? loanStats.high_risk_count}</p></div>}
                         {loanStats.medium_risk_count !== undefined && <div className="rounded-xl bg-amber-500/10 border border-amber-500/10 p-3 text-center"><p className="text-xs text-amber-400 mb-1">Med</p><p className="text-lg font-bold text-amber-400">{loanStats.medium_risk_count}</p></div>}
-                        {loanStats.low_risk_count !== undefined && <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/10 p-3 text-center"><p className="text-xs text-emerald-400 mb-1">Low</p><p className="text-lg font-bold text-emerald-400">{loanStats.low_risk_count}</p></div>}
+                        {(loanStats.low_stress_count ?? loanStats.low_risk_count) !== undefined && <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/10 p-3 text-center"><p className="text-xs text-emerald-400 mb-1">Low</p><p className="text-lg font-bold text-emerald-400">{loanStats.low_stress_count ?? loanStats.low_risk_count}</p></div>}
                       </div>
                     </div>
                   ) : <p className="text-xs text-slate-400 text-center py-8">No statistics available</p>}

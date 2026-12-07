@@ -36,9 +36,7 @@ export function ProgressTracker({ currentStage, status }: ProgressTrackerProps) 
         <div className="relative flex justify-between">
           {ANALYSIS_STAGES.map((stage, index) => {
             const isComplete =
-              status === "complete" ||
-              currentStage > stage.stage ||
-              (currentStage === stage.stage && status === "complete");
+              status === "complete" || currentStage > stage.stage;
             const isCurrent = currentStage === stage.stage && status !== "complete";
             const isPending = currentStage < stage.stage;
 
