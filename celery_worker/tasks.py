@@ -333,7 +333,7 @@ Return ONLY this JSON structure. Reference the borrower's ACTUAL numbers (income
 }}"""
 
     response = client.chat.completions.create(
-        model=os.environ.get("GROQ_MODEL", "llama-3.1-8b-instant"),
+        model=os.environ.get("GROQ_MODEL", "openai/gpt-oss-20b"),
         messages=[
             {"role": "system", "content": system_prompt},
             {"role": "user",   "content": user_prompt},

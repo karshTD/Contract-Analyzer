@@ -34,6 +34,7 @@ services:
       - CELERY_RESULT_BACKEND=redis://redis:6379/0
       - MCP_SERVER_URL=http://mcp_server:6000
       - GROQ_API_KEY=${GROQ_API_KEY}
+      - GROQ_MODEL=${GROQ_MODEL:-openai/gpt-oss-20b}
     depends_on:
       redis:
         condition: service_healthy
