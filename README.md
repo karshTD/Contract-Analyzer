@@ -23,7 +23,7 @@ Built specifically for Indian loan contracts — car loans, two-wheeler loans, p
 
 ## Demo
 
-| Upload Screen | Processing | Risk Report |
+| Upload Screen | Processing | Risk Report 
 |---|---|---|
 | Drag and drop your PDF | Live 6-stage progress tracker | Flagged clauses + LLM report |
 
