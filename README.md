@@ -1,4 +1,4 @@
-# Contract Analyzer
+# Contract Analyzer (thinking of a rename)
 
 An AI-powered tool that reads Indian loan contracts and tells borrowers exactly what's dangerous — in plain English.
 
